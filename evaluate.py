@@ -44,7 +44,8 @@ def event_metrics(df, lvl, at=2):
 
 
 def main():
-    OUT.mkdir(exist_ok=True)
+    for d in (OUT, Path("models")):
+        d.mkdir(exist_ok=True)
     raw = make_dataset(n_unseen=10)
     raw.to_csv("data/sensors.csv", index=False)
     df = add_features(raw)
