@@ -1,0 +1,9 @@
+__pycache__/
+audit_log.csv
+models/*.joblib
+*.aux
+*.log
+*.out
+*.blg
+*.bbl
+*.synctex.gz
