@@ -7,3 +7,4 @@ models/*.joblib
 *.blg
 *.bbl
 *.synctex.gz
+data/sensors.csv

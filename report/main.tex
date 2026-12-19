@@ -1,0 +1,228 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{url}
+\graphicspath{{../results/}}
+
+\begin{document}
+
+\title{An AI-Based Early Warning and Governance Framework for Dam Safety in Pakistan}
+
+\author{\IEEEauthorblockN{Saifullah Khan}
+\IEEEauthorblockA{\textit{Department of Computer Science} \\
+\textit{FAST National University of Computer and Emerging Sciences (FAST-NUCES)}\\
+Karachi, Pakistan \\
+MSCS, Roll No. 25K-7823}
+}
+
+\maketitle
+
+\begin{abstract}
+Pakistan depends on large dams such as Tarbela and Mangla, and new dams are being built. Dam sensors are mostly checked by hand or against fixed alarm limits, so a slow build-up of pore pressure, seepage or movement can be noticed late. In this course project I built a small early warning prototype on simulated dam sensor data and, more importantly, the governance rules for using it. The prototype compares an Isolation Forest, a Random Forest and a fixed-limit baseline, turns model scores into Green, Yellow and Red levels, explains each warning with SHAP, and makes a named person confirm or reject every warning in a Streamlit dashboard that keeps an audit log. On 20 held-out simulated runs the Random Forest raised a Red warning before all 10 slow failures, with a median lead time of 10.5 days, against 4.0 days for fixed limits, and with no Red false alarms. The Isolation Forest mostly reached only Yellow. The governance framework maps the system to the NIST AI Risk Management Framework, ISO/IEC 42001 and the EU AI Act, and adds a RACI matrix for WAPDA, the contractor, the consultant, the AI team and the PDMA, a human-in-the-loop rule, an incident response plan, a public communication guideline and a risk register. The results come from simulated data and do not show that the system would work on a real dam.
+\end{abstract}
+
+\begin{IEEEkeywords}
+AI governance, early warning system, dam safety, critical infrastructure, human oversight, explainable AI
+\end{IEEEkeywords}
+
+\section{Introduction}
+Tarbela, the largest earth-filled dam in the world, and Mangla store water for farming and produce a large share of Pakistan's hydropower. Diamer-Bhasha and Mohmand are under construction. Large dams rarely fail, but when they do the warning signs usually build up over days or weeks: water pressure inside the dam body or foundation rises, seepage grows, and the embankment starts to move. At construction sites, tunnels and foundations can also collapse and flood work areas.
+
+Most dams already have piezometers, seepage meters, extensometers and inclinometers. The problem is that people cannot watch every reading all the time, and fixed alarm limits only fire once a reading is already high. A machine learning model can watch all sensors together and notice a slow change earlier. But a model can also be wrong, and at a dam a wrong decision can cost lives or stop work for nothing. So the question is not only whether the model works, but who checks its warning and who is responsible for the decision.
+
+In this project I keep the technical part small and put most of the effort into the governance side, which is the focus of the course. My contributions are:
+\begin{itemize}
+\item a simple simulator of dam sensor data with slow pre-failure drift, nuisance events (storms, a drifting gauge, glitches, stuck sensors) and a held-out failure type;
+\item a comparison of Isolation Forest, Random Forest and fixed limits using precision, recall, false alarm rate and warning lead time, with SHAP explanations;
+\item a Streamlit dashboard where the AI only suggests a level and a named person decides, with every decision logged;
+\item a governance framework for Pakistani dams: NIST AI RMF mapping, a RACI matrix, a human-in-the-loop rule, an incident response plan, a public communication guideline and a risk register.
+\end{itemize}
+The code and documents are on GitHub\footnote{\url{https://github.com/saif-byte/Ai-Risk-Project}}.
+
+\section{Related Work}
+\subsection{Dam monitoring}
+ICOLD gives guidance on dam surveillance: which instruments to install, how often to read them and how to compare readings with expected behaviour \cite{icold158}. This guidance assumes that engineers, not software, study the data. Statistical and machine learning models of dam behaviour have been studied for a long time. Salazar \textit{et al.} review data-based models that predict displacement and seepage from reservoir level, temperature and time, including regression, neural networks and Random Forests \cite{salazar2017}. Mata compared neural networks with multiple linear regression for concrete dam displacement \cite{mata2011}. These works aim at prediction accuracy. They say little about who acts on a model's output.
+
+\subsection{Anomaly detection and explanation}
+Isolation Forest finds unusual points by how quickly random splits isolate them and needs no labels \cite{liu2008}. Random Forest is a supervised ensemble of decision trees \cite{breiman2001}. SHAP explains a single prediction by giving each feature a share of the output \cite{lundberg2017}, and TreeSHAP computes this exactly and fast for tree ensembles \cite{lundberg2020}. I use all three through scikit-learn \cite{sklearn} and the SHAP library.
+
+\subsection{AI governance}
+The NIST AI Risk Management Framework has four functions, Govern, Map, Measure and Manage \cite{nist}. ISO/IEC 42001 sets out a management system for organisations that use AI \cite{iso42001}. The EU AI Act treats AI used as a safety component in the supply of water or electricity as high-risk, and asks for risk management, record keeping, transparency and human oversight \cite{euaiact}. The OECD AI Principles ask for transparency, robustness and accountability \cite{oecd}, and Pakistan's National AI Policy supports responsible AI in the public sector \cite{pkaipolicy}. Work on automation also warns that people tend to over-trust automated systems and stop checking for themselves \cite{parasuraman1997}.
+
+\subsection{Gap}
+Most studies look at the model alone or at governance alone. I found very little on how an AI early warning system for a dam in Pakistan should be governed, for example who is accountable when it misses a real problem, or how WAPDA, contractors and the PDMA should share the decision.
+
+\section{Method}
+\subsection{Simulated data}
+Real WAPDA data is not public, so I wrote a simulator (\texttt{data/sim.py}). Each \emph{run} is one monitored section of a dam over 120 days at hourly steps. Reservoir level $H$ follows a slow seasonal curve plus a smoothed random walk. Rain comes as random storms, and its effect on the dam is passed through a first-order lag $w$ with a 48-hour time constant. The four sensors are
+\begin{align}
+p &= 6(H-400) + 6w + \epsilon_p, \quad \epsilon_p\sim\mathcal{N}(0,3) \nonumber\\
+q &= 15 + 0.9(H-425) + 2w + \epsilon_q \nonumber\\
+e &= 0.002t + 0.03(H-440) + \epsilon_e \nonumber\\
+i &= 0.001t + 0.02(H-440) + \epsilon_i \nonumber
+\end{align}
+where $p$ is piezometer pressure (kPa), $q$ seepage (L/min), $e$ and $i$ extensometer and inclinometer movement (mm) and $t$ the hour. The coefficients are my own rough choices so that the curves look plausible; they are not fitted to any real dam.
+
+In a \emph{slow failure} run, a drift starts 10 to 25 days before the failure time $t_f$. With $s=(t-t_0)/(t_f-t_0)$, pressure and seepage grow with $s^2$ and movement with $s^3$, so the change is tiny at first and speeds up. Each failure gets random weights per sensor, so some show mostly in seepage and some mostly in movement. Every hour from $t_0$ to $t_f$ is labelled positive. Normal runs have the same storms and level changes, and 30\% of them also have a gauge that drifts on its own. All runs can have one-hour glitches and stuck sensors. Finally, an \emph{unseen slide} type has a short 3 to 7 day drift led by movement. These runs are never used for training and test whether the models handle a failure type they have not seen.
+
+I made 70 runs: 30 normal, 30 slow failure and 10 unseen slide (172,008 hourly rows). I split by run, not by row, so no run appears in both training and test: 40 runs (20 normal, 20 failure) for training and 20 runs (10 and 10) for testing.
+
+\subsection{Features}
+First I remove one-hour glitches with a trailing five-hour median filter. It is trailing, not centred, so it would also work on live data. Then for pressure, seepage, the two movement sensors, and pressure and seepage divided by the head $(H-400)$, I compute the 24-hour change and the deviation from a 14-day moving average. I add 24-hour rain, reservoir level and its 24-hour change, giving 15 features.
+
+\subsection{Models and warning levels}
+\begin{itemize}
+\item \textbf{Isolation Forest} (200 trees) is trained on normal hours only. Its anomaly score is turned into Yellow and Red at the 99th and 99.9th percentile of the training scores.
+\item \textbf{Random Forest} (200 trees, depth 12, at least 20 samples per leaf, balanced class weights) is trained on all training hours. Yellow starts at probability 0.4, Red at 0.7.
+\item \textbf{Fixed limits}, as a baseline for current practice: Red when any sensor goes above the highest value seen in normal training data, Yellow at 90\% of that.
+\end{itemize}
+For both models a level is raised only if the score stays above the threshold for six hours in a row, so a single spike does not call anyone. The AI only suggests the level. A person confirms it (Section~\ref{sec:gov}).
+
+\subsection{Metrics}
+Per hour I report precision, recall and the false alarm rate (false positive hours over all normal hours). Per run I report how many failures got a Red before $t_f$, the \emph{lead time} from the first Red to $t_f$, and the number of Red alarm episodes that start in a normal period, per 30 days.
+
+\subsection{Dashboard}
+The Streamlit app (\texttt{app.py}) replays a test run. It shows the sensor graphs, the current AI level and score, and a list of warnings. Each warning shows the three features with the largest SHAP values at its peak hour. The user must enter a name, role, decision (confirm, downgrade or reject) and a reason; the app refuses a decision without a name or reason. Each decision is appended to \texttt{audit\_log.csv} with the time, the AI level and the peak score.
+
+\section{Governance Framework}\label{sec:gov}
+The full documents are in the \texttt{governance/} folder of the repository. Here I summarise them.
+
+\subsection{Mapping to NIST AI RMF}
+\textbf{Govern:} roles, the RACI matrix and the human-in-the-loop rule. \textbf{Map:} the risk register and a clear scope (simulated data, class demo only). \textbf{Measure:} precision, recall, false alarm rate, lead time, the unseen-failure test and SHAP. \textbf{Manage:} incident response, public communication and a retraining rule. The same pieces cover the ISO/IEC 42001 clauses on AI policy and roles, risk assessment, operation, monitoring and improvement, and the EU AI Act duties in Articles 9, 12, 13 and 14 (risk management, record keeping, transparency, human oversight).
+
+\subsection{RACI matrix}
+Table~\ref{tab:raci} shows who does what. WAPDA's dam safety unit is accountable for every safety decision. The AI team runs the model but is never accountable for a safety decision, and the model itself appears nowhere in the table.
+
+\begin{table}[htbp]
+\caption{RACI matrix for an AI warning}
+\begin{center}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Step & WAPDA & Contr. & Consult. & AI team & PDMA \\
+\midrule
+Sensors and data feed & A & R & C & C & -- \\
+Run and monitor model & I & -- & C & R/A & -- \\
+Review Yellow ($<$24 h) & A & I & R & C & -- \\
+Review Red ($<$1 h) & A/R & C & R & C & I \\
+Stop work on site & A & R & C & I & I \\
+Release or evacuation & A/R & I & C & I & R \\
+Public update & A & I & I & -- & R \\
+Retrain, change limits & A & -- & C & R & -- \\
+Post-incident review & A & C & R & R & C \\
+\bottomrule
+\multicolumn{6}{@{}l}{\footnotesize R responsible, A accountable, C consulted, I informed.}
+\end{tabular}
+\label{tab:raci}
+\end{center}
+\end{table}
+
+\subsection{Human-in-the-loop rule}
+(1) The AI only suggests Green, Yellow or Red; a named person from the R column decides. (2) Work is never stopped, people are never evacuated and water is never released only because the AI said so. (3) Every suggestion and decision is logged with name, role, time and reason. (4) A rejected Red needs a second engineer's sign-off within 24 hours. (5) Manual inspections and fixed limits stay in place; the AI is an extra layer.
+
+\subsection{Incident response}
+A Red, two Yellows on one section within 48 hours, or a failure of the AI itself triggers the plan. Within one hour the consultant's resident engineer reviews the warning, reads the SHAP reasons and checks whether the instrument itself is faulty. Within two hours WAPDA is informed and a site inspection starts. Within six hours WAPDA decides on reservoir operation or a downstream warning and the PDMA is told. A review follows within seven days, aimed at the process and not at blaming one person or ``the AI''. If the AI goes down, the dashboard shows it as offline and monitoring falls back to manual readings and fixed limits.
+
+\subsection{Public communication}
+Only PDMA and WAPDA speak for an incident. An unconfirmed AI warning is never made public. After a confirmed Red, the first update goes out within six hours and then at least every six hours, in Urdu, the local language and English, stating what happened, which area is affected, what people should do and when the next update comes. A named officer answers false claims on social media through the official channel.
+
+\subsection{Risk register}
+The register lists ten risks scored by likelihood times impact (1--5 each). The highest are data drift when moving from simulated to real data (16), unclear responsibility after an incident (15), over-trust in the AI and false news during an emergency (12 each), and missed warnings and cyber attacks on sensor data (10 each). Each has a control and an owner.
+
+\section{Results}
+Table~\ref{tab:res} gives the results on the 20 test runs and the 10 unseen-slide runs. Fig.~\ref{fig:run} shows one test run and Fig.~\ref{fig:lead} the lead time per failure.
+
+\begin{table}[htbp]
+\caption{Results on held-out simulated runs}
+\begin{center}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & RF & IF & Fixed \\
+\midrule
+\multicolumn{4}{@{}l}{\textit{Hourly, Red level}} \\
+Precision & 1.00 & 0.46 & 1.00 \\
+Recall & 0.64 & 0.003 & 0.27 \\
+False alarm rate & 0.000 & 0.0003 & 0.000 \\
+\multicolumn{4}{@{}l}{\textit{Hourly, Yellow or Red}} \\
+Precision & 1.00 & 0.89 & 0.63 \\
+Recall & 0.70 & 0.17 & 0.32 \\
+False alarm rate & 0.0001 & 0.0018 & 0.016 \\
+\multicolumn{4}{@{}l}{\textit{Per run, slow failures (10)}} \\
+Failures with a Red & 10 & 1 & 10 \\
+Median Red lead (days) & 10.5 & 2.8 & 4.0 \\
+Shortest Red lead (days) & 7.7 & 2.8 & 0.1 \\
+Failures with a Yellow & 10 & 10 & 10 \\
+Median Yellow lead (days) & 12.4 & 2.8 & 4.7 \\
+Red false alarms / 30 days & 0 & 0.02 & 0 \\
+Yellow false alarms / 30 days & 0.02 & 0.09 & 4.0 \\
+\multicolumn{4}{@{}l}{\textit{Per run, unseen slides (10)}} \\
+Slides with a Red & 10 & 0 & 10 \\
+Median Red lead (days) & 2.9 & -- & 1.9 \\
+\bottomrule
+\end{tabular}
+\label{tab:res}
+\end{center}
+\end{table}
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{fig_run.png}}
+\caption{A slow-failure test run. The dashed line marks the start of the drift (day 93), the run ends at failure (day 111). Bottom: Random Forest probability with Yellow and Red periods shaded. Red starts about 10 days before failure.}
+\label{fig:run}
+\end{figure}
+
+\textbf{Random Forest.} It gave a Red before every slow failure, between 7.7 and 15.5 days ahead, and raised no Red in any normal period. In Fig.~\ref{fig:run} the probability sometimes jumps above 0.5 for an hour or two during normal operation. The six-hour rule keeps these short jumps from becoming alarms. On the unseen slides it still gave a Red every time, but only about 3 days ahead, because these failures are short.
+
+\textbf{Isolation Forest.} It gave a Yellow before every slow failure, but a Red before only one. Its scores in the last three days before failure were above the Yellow cut most of the time but rarely reached the 99.9th percentile. On the unseen slides it gave a Yellow in only 2 of 10 runs. Without labels it cannot tell a storm or a drifting gauge from a real problem, so its cut-offs have to sit high, and then it reacts late.
+
+\textbf{Fixed limits.} They also caught every failure, because in the simulation every failure eventually pushes a sensor past its normal maximum. But the median warning came 4.0 days before failure, 6.5 days later than the Random Forest, and once only three hours before. A lower Yellow limit at 90\% gave four false alarms per 30 days. This is the trade-off engineers face with fixed limits.
+
+\textbf{Despiking matters.} In an early run without the median filter, glitches set the normal maximum, so the fixed limits caught only 1 of 10 failures and the Isolation Forest cut-offs were set by glitches too. Simple data cleaning changed the picture more than the choice of model.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{fig_lead.png}}
+\caption{Red warning lead time for each failure run. Circles are slow failures from the test set, triangles are unseen slides. A missed failure is drawn at 0.}
+\label{fig:lead}
+\end{figure}
+
+\textbf{What the model looks at.} Fig.~\ref{fig:shap} shows mean absolute SHAP values on 3,000 test hours. Movement relative to its 14-day baseline (\texttt{ext\_dev}, \texttt{inc\_dev}) matters most, then the 24-hour movement change and seepage per metre of head. Reservoir level change and rain also matter, probably because the model uses them to tell storm and filling effects apart from real drift. Because movement features are at the top, the ``unseen'' slide was not really unseen for this model: it was led by movement, which the model already relied on. A failure that showed only in a sensor the model gives little weight to would be a harder test. In the dashboard, the same SHAP values tell the engineer which instrument to check first.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=0.92\columnwidth]{fig_shap.png}}
+\caption{Ten most important Random Forest features by mean $|$SHAP$|$ for the failure class.}
+\label{fig:shap}
+\end{figure}
+
+\textbf{Choice of model.} I keep the Random Forest as the main model. I keep the Isolation Forest as a second opinion shown in the dashboard, because it does not depend on labelled failures, which a real dam rarely has.
+
+\section{Limitations and Ethics}
+All data is simulated, and the simulator is mine. The sensor noise is low and failures always show in at least one sensor, which is why the precision of 1.00 and zero Red false alarms are much better than anything a real dam would give. A Random Forest trained on simulated failures will only recognise failures that look like them, and real failures at large dams are rare, so a real system would have very few labels. The test sets are small (20 and 10 runs), so the numbers can change with a different random seed. The dashboard replays stored data and does not yet read live sensors. The governance framework has not been checked by WAPDA, a contractor or the PDMA, and the RACI roles are my reading of how responsibility is shared at Pakistani dams, not an official arrangement. The prototype has not been tested on a real dam and must not be used for real safety decisions. I used only simulated data and public documents and did not use or request any data from WAPDA.
+
+\section{Conclusion}
+On simulated data, a Random Forest with simple trend features warned of slow failures about a week earlier than fixed limits, without extra false alarms, and SHAP made each warning easy to trace to a sensor. The Isolation Forest was weaker but is still useful as a label-free second opinion. The main output of the project is the set of rules around the model: the AI only suggests, a named person decides, every decision is logged with a reason, and the public hears only confirmed information from one official source. Next steps are testing on real monitoring data with WAPDA's permission, adding live sensor input, trying sequence models such as LSTM, and asking dam engineers to review the RACI matrix.
+
+\section*{Declaration of AI Use}
+As stated in my proposal, I used an AI assistant (Claude, by Anthropic) to help with parts of the code and the text. I ran all the code, checked the results and edited the text, and I take full responsibility for the content.
+
+\begin{thebibliography}{00}
+\bibitem{icold158} International Commission on Large Dams (ICOLD), ``Dam surveillance guide,'' Bulletin 158, Paris, 2018.
+\bibitem{salazar2017} F. Salazar, R. Mor\'an, M. \'A. Toledo, and E. O\~nate, ``Data-based models for the prediction of dam behaviour: a review and some methodological considerations,'' \textit{Archives of Computational Methods in Engineering}, vol. 24, no. 1, pp. 1--21, 2017.
+\bibitem{mata2011} J. Mata, ``Interpretation of concrete dam behaviour with artificial neural network and multiple linear regression models,'' \textit{Engineering Structures}, vol. 33, no. 3, pp. 903--910, 2011.
+\bibitem{liu2008} F. T. Liu, K. M. Ting, and Z.-H. Zhou, ``Isolation forest,'' in \textit{Proc. 8th IEEE Int. Conf. Data Mining (ICDM)}, 2008, pp. 413--422.
+\bibitem{breiman2001} L. Breiman, ``Random forests,'' \textit{Machine Learning}, vol. 45, no. 1, pp. 5--32, 2001.
+\bibitem{lundberg2017} S. M. Lundberg and S.-I. Lee, ``A unified approach to interpreting model predictions,'' in \textit{Advances in Neural Information Processing Systems 30}, 2017, pp. 4765--4774.
+\bibitem{lundberg2020} S. M. Lundberg \textit{et al.}, ``From local explanations to global understanding with explainable AI for trees,'' \textit{Nature Machine Intelligence}, vol. 2, no. 1, pp. 56--67, 2020.
+\bibitem{sklearn} F. Pedregosa \textit{et al.}, ``Scikit-learn: machine learning in Python,'' \textit{J. Machine Learning Research}, vol. 12, pp. 2825--2830, 2011.
+\bibitem{nist} National Institute of Standards and Technology, ``Artificial Intelligence Risk Management Framework (AI RMF 1.0),'' NIST AI 100-1, Jan. 2023.
+\bibitem{iso42001} ISO/IEC 42001:2023, \textit{Information technology -- Artificial intelligence -- Management system}, International Organization for Standardization, 2023.
+\bibitem{euaiact} Regulation (EU) 2024/1689 of the European Parliament and of the Council laying down harmonised rules on artificial intelligence (Artificial Intelligence Act), \textit{Official Journal of the European Union}, 12 Jul. 2024.
+\bibitem{oecd} OECD, ``Recommendation of the Council on Artificial Intelligence,'' OECD/LEGAL/0449, 2019, amended 2024.
+\bibitem{pkaipolicy} Ministry of Information Technology and Telecommunication, Government of Pakistan, ``National Artificial Intelligence Policy 2025,'' Islamabad, 2025.
+\bibitem{parasuraman1997} R. Parasuraman and V. Riley, ``Humans and automation: use, misuse, disuse, abuse,'' \textit{Human Factors}, vol. 39, no. 2, pp. 230--253, 1997.
+\end{thebibliography}
+
+\end{document}
