@@ -98,4 +98,7 @@ for e in reversed(eps[-5:]):
                     st.rerun()
 
 st.subheader("Audit log")
-st.dataframe(log, hide_index=True) if not log.empty else st.write("Empty.")
+if log.empty:
+    st.write("Empty.")
+else:
+    st.dataframe(log, hide_index=True)
